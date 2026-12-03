@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Park SM">
+<meta name="theme-color" content="#0e1726">
+<title>Stationnement Saint-Mandé</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE: outil de poche, calme et net, lisible en plein soleil
+   IDEA: le plan de stationnement municipal devenu vivant
+   PICTURE: la carte plein écran, rues tracées aux couleurs officielles
+   COLOUR and TYPE: bleu municipal, vert du bois, rouge interdit ; Inter
+   LAYOUT: barre + recos en haut, boutons flottants, tiroir en bas */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f4f6f9,#0e1726);--panel:light-dark(rgba(255,255,255,.96),rgba(20,30,48,.96));
+ --ink:light-dark(#111a26,#eef2f7);--muted:light-dark(#5b6676,#9aa7b8);--line:light-dark(#dde3ea,#2a3a55);
+ --chip:light-dark(#eef2f7,#1d2b44);--blue:#1453c8;--green:#18a048;--red:#e0201b;--light:#4fc0f2;
+ --ok:#18a048;--mid:#e98a00;--bad:#e0201b;--accent:light-dark(#1453c8,#5b9bff);
+ --sat:env(safe-area-inset-top);--sab:env(safe-area-inset-bottom)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#map{position:fixed;inset:0;z-index:1;background:var(--bg)}
+button,a.btn{font:inherit;color:inherit;border:0;cursor:pointer;text-decoration:none}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.panel{background:var(--panel);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);box-shadow:0 6px 24px rgba(0,0,0,.18)}
+#top{position:fixed;z-index:500;left:0;right:0;top:0;padding:calc(var(--sat) + 8px) 10px 0;pointer-events:none}
+#top>*{pointer-events:auto}
+.bar{display:flex;align-items:center;gap:8px;border-radius:16px;padding:6px 6px 6px 14px}
+.brand{flex:1;display:flex;flex-direction:column;line-height:1.15}
+.brand b{font-size:17px;letter-spacing:-.01em}.brand span{font-size:13px;color:var(--muted)}
+.ib{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--chip)}
+.ib svg{width:22px;height:22px}
+.reco{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:8px 0 4px;scrollbar-width:none}
+.reco::-webkit-scrollbar{display:none}
+.rc{scroll-snap-align:start;flex:0 0 min(78%,290px);border-radius:14px;padding:10px 12px;text-align:left;display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:center}
+.rk{grid-row:span 2;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;font-size:14px}
+.rc b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc small{color:var(--muted);font-size:13px;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;color:#fff;white-space:nowrap}
+.g{background:var(--ok)}.o{background:var(--mid)}.r{background:var(--bad)}
+.legend{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:4px 0}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:5px 10px;border-radius:99px;min-height:32px}
+.sw{width:18px;height:5px;border-radius:3px;display:inline-block}
+.seg{display:inline-flex;border-radius:99px;overflow:hidden;padding:2px;gap:2px}
+.seg button{padding:5px 11px;border-radius:99px;font-size:13px;min-height:30px;background:transparent}
+.seg button[aria-pressed=true]{background:var(--accent);color:#fff;font-weight:600}
+#fab{position:fixed;z-index:500;right:10px;bottom:calc(var(--sab) + var(--sheetH,150px) + 12px);display:flex;flex-direction:column;gap:8px;transition:bottom .25s}
+#fab button{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;position:relative}
+#fab svg{width:24px;height:24px}
+#fab button[aria-pressed=true]{background:var(--accent);color:#fff;border-color:transparent}
+#fab .lbl{position:absolute;right:56px;white-space:nowrap;font-size:12px;padding:3px 8px;border-radius:8px;background:var(--panel);border:1px solid var(--line);opacity:0;pointer-events:none;transition:opacity .2s}
+#sheet{position:fixed;z-index:600;left:0;right:0;bottom:0;border-radius:20px 20px 0 0;padding:8px 14px calc(var(--sab) + 12px);max-height:62vh;overflow-y:auto}
+.grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 8px}
+.sh h2{margin:0;font-size:19px;letter-spacing:-.01em;line-height:1.2}
+.sh .sub{color:var(--muted);font-size:14px;margin:2px 0 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.btn{min-height:44px;padding:10px 14px;border-radius:12px;background:var(--chip);font-weight:600;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:1 1 140px;text-align:center}
+.btn.pri{background:var(--accent);color:#fff}.btn.warn{background:var(--bad);color:#fff}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0 12px}
+.stat{background:var(--chip);border-radius:12px;padding:8px 10px}
+.stat small{display:block;color:var(--muted);font-size:12px}.stat b{font-size:18px;white-space:nowrap}
+.bar7{height:8px;border-radius:4px;background:var(--chip);overflow:hidden;margin:2px 0 12px}
+.bar7 i{display:block;height:100%;border-radius:4px}
+.alert{border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:10px;font-weight:500}
+.alert.bad{background:rgba(224,32,27,.14);color:light-dark(#a3120e,#ff8a86)}
+.alert.okk{background:rgba(24,160,72,.14);color:light-dark(#0e6b30,#6fe39a)}
+.zb{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
+.zb i{width:12px;height:12px;border-radius:50%}
+#modal{position:fixed;inset:0;z-index:900;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center}
+#modal.on{display:flex}
+#modal .box{width:100%;max-width:520px;border-radius:20px 20px 0 0;padding:16px 16px calc(var(--sab) + 16px);max-height:85vh;overflow-y:auto}
+label{display:block;font-size:14px;font-weight:600;margin:12px 0 6px}
+input[type=text]{width:100%;font:16px/1.3 inherit;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--chip);color:var(--ink)}
+.note{font-size:13px;color:var(--muted);margin:6px 0}
+#toast{position:fixed;z-index:950;left:50%;top:calc(var(--sat) + 70px);transform:translateX(-50%);padding:10px 14px;border-radius:12px;font-size:14px;max-width:90vw;display:none}
+#loader{position:fixed;z-index:800;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:16px;padding:16px 18px;max-width:86vw;text-align:center;font-size:14px}
+.home-ic,.me-ic,.car-ic{display:grid;place-items:center}
+.home-ic div{width:36px;height:36px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#111a26;border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.4);display:grid;place-items:center}
+.home-ic svg{transform:rotate(45deg);width:18px;height:18px}
+.me-ic div{width:18px;height:18px;border-radius:50%;background:#2f80ff;border:3px solid #fff;box-shadow:0 0 0 6px rgba(47,128,255,.25)}
+.car-ic div{width:34px;height:34px;border-radius:10px;background:var(--accent);color:#fff;font-weight:800;font-size:19px;display:grid;place-items:center;border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.4)}
+.leaflet-container{font:inherit}
+.leaflet-control-attribution{font-size:10px}
+.leaflet-tooltip{font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (min-width:760px){#sheet{left:12px;right:auto;width:420px;bottom:12px;border-radius:20px}.rc{flex-basis:260px}}
+</style>
+</head>
+<body>
+<div id="map" role="application" aria-label="Carte du stationnement à Saint-Mandé"></div>
+
+<header id="top">
+ <div class="bar panel">
+  <div class="brand"><b>Stationnement Saint-Mandé</b><span id="clock">Chargement…</span></div>
+  <button class="ib" id="themeBtn" aria-label="Changer le thème clair/sombre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
+  <button class="ib" id="setBtn" aria-label="Paramètres"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+ </div>
+ <div class="reco" id="reco" aria-label="Rues recommandées maintenant"></div>
+ <div class="legend">
+  <span class="chip panel"><i class="sw" style="background:var(--blue)"></i>Résidentiel</span>
+  <span class="chip panel"><i class="sw" style="background:var(--green)"></i>Résid. + touristique</span>
+  <span class="chip panel"><i class="sw" style="background:var(--red);opacity:.6"></i>Interdit</span>
+  <span class="chip panel"><i class="sw" style="background:var(--light)"></i>Disque 1h</span>
+  <span class="seg panel" role="group" aria-label="Mode de couleur"><button id="mZone" aria-pressed="true">Zones</button><button id="mAvail" aria-pressed="false">Dispo</button></span>
+ </div>
+</header>
+
+<div id="fab">
+ <button class="panel" id="locBtn" aria-pressed="false" aria-label="Ma position"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="lbl">Ma position</span></button>
+ <button class="panel" id="trafBtn" aria-pressed="false" aria-label="Trafic en direct"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="2" width="10" height="20" rx="3"/><circle cx="12" cy="7" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="17" r="1.6" fill="currentColor"/></svg><span class="lbl">Trafic en direct</span></button>
+ <button class="panel" id="homeBtn" aria-label="Recentrer sur mon domicile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg></button>
+</div>
+
+<section id="sheet" class="panel" aria-live="polite"><div class="grab"></div><div id="sheetBody"></div></section>
+
+<div id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+ <div class="box panel">
+  <div class="row" style="align-items:center;justify-content:space-between;flex-wrap:nowrap">
+   <h2 id="mTitle" style="margin:0;font-size:19px">Paramètres</h2>
+   <button class="ib" id="mClose" aria-label="Fermer">✕</button>
+  </div>
+  <label for="ttKey">Clé API TomTom (trafic en direct)</label>
+  <input type="text" id="ttKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Colle ta clé gratuite developer.tomtom.com">
+  <p class="note">Gratuite sur developer.tomtom.com (offre « Freemium »). Elle reste uniquement sur ce téléphone.</p>
+  <div class="row"><button class="btn pri" id="ttSave">Enregistrer la clé</button><button class="btn" id="ttClear">Effacer</button></div>
+  <label>Domicile</label>
+  <p class="note" id="homeInfo"></p>
+  <div class="row"><button class="btn" id="homeMove">Déplacer le marqueur</button><button class="btn" id="homeGeo">Re-géocoder l’adresse</button></div>
+  <label>Données des rues</label>
+  <p class="note">Tracés issus d’OpenStreetMap, classés selon le plan municipal. Mis en cache 30 jours.</p>
+  <div class="row"><button class="btn" id="reload">Recharger depuis OSM</button></div>
+  <p class="note" style="margin-top:14px">L’indice de disponibilité est une estimation (heure, jour, proximité du bois et des commerces, longueur de rue), pas une mesure de capteurs.</p>
+ </div>
+</div>
+
+<div id="toast" class="panel" role="status"></div>
+<div id="loader" class="panel">Chargement des rues depuis OpenStreetMap…</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+/* ---------- utilitaires ---------- */
+const $=s=>document.querySelector(s);
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+ set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[’'\-]/g,' ').replace(/\s+/g,' ').trim();
+let toastT;function toast(m,ms=3200){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',ms)}
+
+const ADDRESS='2 Rue Paul Bert, 94160 Saint-Mandé';
+const CENTER=[48.8423,2.4186];
+const LAT0=48.842,LON0=2.418,KX=Math.cos(LAT0*Math.PI/180)*111320,KY=110574;
+const xy=p=>[(p[1]-LON0)*KX,(p[0]-LAT0)*KY];
+const dist=(a,b)=>{const A=xy(a),B=xy(b);return Math.hypot(A[0]-B[0],A[1]-B[1])};
+function segDist(p,a,b){const P=xy(p),A=xy(a),B=xy(b),dx=B[0]-A[0],dy=B[1]-A[1],L=dx*dx+dy*dy;
+ let t=L?((P[0]-A[0])*dx+(P[1]-A[1])*dy)/L:0;t=Math.max(0,Math.min(1,t));
+ return{d:Math.hypot(P[0]-A[0]-t*dx,P[1]-A[1]-t*dy),pt:[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]}}
+function nearest(p,lines){let best={d:1e9,pt:null};for(const l of lines)for(let i=1;i<l.length;i++){const r=segDist(p,l[i-1],l[i]);if(r.d<best.d)best=r}return best}
+const lineLen=l=>{let s=0;for(let i=1;i<l.length;i++)s+=dist(l[i-1],l[i]);return s};
+const walkMin=m=>Math.max(1,Math.round(m*1.3/80)); // détour urbain ×1,3 ; 4,8 km/h
+const fmtD=m=>m<1000?Math.round(m/10)*10+' m':(m/1000).toFixed(1).replace('.',',')+' km';
+
+/* ---------- découpage du plan municipal ---------- */
+/* zone : blue = résidentiel, green = résidentiel+touristique, red = commerçant, light = disque 1h, none = non tracé */
+const R=(re,zone,o={})=>({re:new RegExp(re),zone,...o});
+const RULES=[
+ R('general de gaulle','red',{slices:[
+   {from:'victor hugo|liege',to:'sacrot',zone:'light'},
+   {from:'sacrot',to:'alouette|guynemer',zone:'none'},
+   {from:'sainte marie',to:'daumesnil',zone:'green'}]}),
+ R('joffre','red'),R('avenue de paris','red'),R('victor hugo','red'),R('gallieni','red'),R('general leclerc','red'),
+ R('charles digeon','light'),
+ R('chaussee de l etang','green'),R('pelouse','green'),R('daumesnil','green'),R('robert andre vivien','green'),
+ R('sainte marie','green'),R('herbillon','green'),R('minimes','green'),
+ R('mongenot','blue'),R('berulle','blue'),R('allard','blue'),R('^rue du lac$','blue'),R('sacrot','blue'),R('renault','blue'),
+ R('alphand','blue'),R('mouchotte','blue'),R('baudin','blue'),R('poirier','blue'),R('foch','blue'),R('courbet','blue'),
+ R('plisson','blue'),R('paul bert','blue'),R('quihou','blue'),R('vallees','blue'),R('viteau','blue'),R('\\bfays\\b','blue'),
+ R('talus du cours','blue'),R('^rue cart$','blue'),R('avenue du parc','blue'),R('gambetta','blue'),R('pasteur','blue'),
+ R('liege','blue'),R('benoit levy','blue'),R('alouette','blue'),R('granville','blue'),R('faidherbe','blue'),
+ R('jeanne d arc','blue'),R('guynemer','blue'),R('jolly','blue'),R('verdun','blue'),R('ringuet','blue'),R('mermoz','blue'),
+ R('epinette','blue'),R('boismont','blue'),R('hamelin','blue'),R('marces','blue'),R('pouchard','blue'),R('delahaye','blue')
+];
+const ZONES={blue:{c:'#1453c8',t:'Résidentiel',ok:1},green:{c:'#18a048',t:'Résidentiel & touristique',ok:1},
+ red:{c:'#e0201b',t:'Commerçant – interdit',ok:0},light:{c:'#4fc0f2',t:'Zone bleue disque 1h – interdit',ok:0}};
+const BOIS=/chaussee de l etang|pelouse|minimes|pasteur|daumesnil|robert andre vivien|sainte marie|herbillon|rue du lac/;
+
+/* ---------- données OSM ---------- */
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const QUERY='[out:json][timeout:40];area["ref:INSEE"="94067"]["boundary"="administrative"]->.a;(way(area.a)["highway"]["name"];way["highway"]["name"~"Daumesnil|tang|Pelouse|Minimes|Herbillon|Vivien",i](48.8355,2.4095,48.8495,2.4345););out geom;';
+const SKIP=/^(footway|cycleway|path|steps|service|track|construction|platform|bus_stop|proposed|corridor|bridleway|pedestrian)$/;
+async function loadOSM(force){
+ const c=LS.get('sm-osm-v2',null);
+ if(!force&&c&&Date.now()-c.t<30*864e5)return c.w;
+ let lastErr;
+ for(const u of OVERPASS){
+  try{
+   $('#loader').textContent='Chargement des rues depuis OpenStreetMap…';
+   const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(QUERY),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+   if(!r.ok)throw new Error('HTTP '+r.status);
+   const j=await r.json();
+   const w=j.elements.filter(e=>e.type==='way'&&e.geometry&&e.tags&&e.tags.name&&!SKIP.test(e.tags.highway||''))
+     .map(e=>({id:e.id,name:e.tags.name,p:e.geometry.map(g=>[+g.lat.toFixed(6),+g.lon.toFixed(6)])}));
+   if(w.length<20)throw new Error('trop peu de rues');
+   LS.set('sm-osm-v2',{t:Date.now(),w});return w;
+  }catch(e){lastErr=e}
+ }
+ if(c)return c.w;
+ throw lastErr||new Error('réseau');
+}
+
+function classify(ways){
+ ways.forEach(w=>w.n=norm(w.name));
+ const used=new Set(),groups=new Map();
+ const push=(name,zone,line)=>{if(zone==='none'||line.length<2)return;const k=norm(name)+'|'+zone;
+  if(!groups.has(k))groups.set(k,{name,zone,lines:[]});groups.get(k).lines.push(line)};
+ for(const rule of RULES){
+  const ws=ways.filter(w=>!used.has(w.id)&&rule.re.test(w.n));if(!ws.length)continue;
+  ws.forEach(w=>used.add(w.id));
+  let axis=null,ranges=[];
+  if(rule.slices){
+   const pts=ws.flatMap(w=>w.p);let A=pts[0];
+   let far=(o)=>pts.reduce((b,p)=>dist(o,p)>dist(o,b)?p:b,o);A=far(A);const B=far(A);
+   const a=xy(A),b=xy(B),dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy||1;
+   axis=p=>{const q=xy(p);return((q[0]-a[0])*dx+(q[1]-a[1])*dy)/L};
+   const cross=re=>{const rx=new RegExp(re);const cw=ways.filter(w=>!rule.re.test(w.n)&&rx.test(w.n));
+    let best={d:1e9,p:null};for(const w of ws)for(const p of w.p)for(const c of cw)for(const q of c.p){const d=dist(p,q);if(d<best.d)best={d,p}}
+    return best.d<60?axis(best.p):null};
+   for(const s of rule.slices){const f=cross(s.from),t=cross(s.to);if(f!=null&&t!=null)ranges.push({lo:Math.min(f,t),hi:Math.max(f,t),zone:s.zone})}
+  }
+  for(const w of ws){
+   let cur=null,line=[];
+   for(let i=1;i<w.p.length;i++){
+    let z=rule.zone;
+    if(axis){const m=axis([(w.p[i-1][0]+w.p[i][0])/2,(w.p[i-1][1]+w.p[i][1])/2]);const r=ranges.find(r=>m>=r.lo&&m<=r.hi);if(r)z=r.zone}
+    if(z!==cur){if(cur)push(w.name,cur,line);cur=z;line=[w.p[i-1]]}
+    line.push(w.p[i]);
+   }
+   if(cur)push(w.name,cur,line);
+  }
+ }
+ return [...groups.values()];
+}
+
+/* ---------- indice de disponibilité ---------- */
+function avail(e,now){
+ const h=now.getHours()+now.getMinutes()/60,dow=now.getDay(),we=dow===0||dow===6;
+ let s=!we?(h<6.5?35:h<9?55:h<10?68:h<16?80:h<19?55:h<21.5?22:30):(h<9?30:h<12?48:h<19?52:h<21.5?28:30);
+ if(e.bois){if(we&&h>=11&&h<19)s-=22;else s+=12}
+ if(e.nearRed){if(!we&&h>=9&&h<19.5)s-=10;if(we&&h>=9&&h<13)s-=12}
+ s+=Math.min(8,e.len/120);
+ s=Math.max(5,Math.min(95,Math.round(s)));
+ const l=s>=65?'g':s>=40?'o':'r';
+ return{s,l,t:{g:'Forte chance',o:'Moyen',r:'Tendu'}[l],c:{g:'#18a048',o:'#e98a00',r:'#e0201b'}[l]};
+}
+function moment(now){const h=now.getHours()+now.getMinutes()/60,we=[0,6].includes(now.getDay());
+ if(h>=19&&h<21.5)return'Heure de retour : tendu près des immeubles';
+ if(h>=21.5||h<6.5)return'Nuit : rues pleines, vise le bois';
+ if(we&&h>=11&&h<19)return'Week-end : bois très fréquenté';
+ if(!we&&h>=10&&h<16)return'Créneau fluide en journée';
+ return'Circulation et places moyennes'}
+
+/* ---------- carte ---------- */
+const root=document.documentElement;
+let theme=LS.get('sm-theme','auto');
+const isDark=()=>theme==='dark'||(theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
+function applyTheme(){if(theme==='auto')root.removeAttribute('data-theme');else root.setAttribute('data-theme',theme);
+ if(map.hasLayer(tLight)&&isDark()){map.removeLayer(tLight);tDark.addTo(map)}else if(map.hasLayer(tDark)&&!isDark()){map.removeLayer(tDark);tLight.addTo(map)}}
+const map=L.map('map',{zoomControl:false,attributionControl:true,tap:true}).setView(CENTER,16);
+const tLight=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+const tDark=L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:20,subdomains:'abcd',attribution:'© OpenStreetMap © CARTO'});
+(isDark()?tDark:tLight).addTo(map);applyTheme();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);
+$('#themeBtn').onclick=()=>{theme=isDark()?'light':'dark';LS.set('sm-theme',theme);applyTheme()};
+
+const icon=(cls,html,s)=>L.divIcon({className:cls,html,iconSize:[s,s],iconAnchor:[s/2,s/2]});
+const homeIcon=L.divIcon({className:'home-ic',html:'<div><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg></div>',iconSize:[36,36],iconAnchor:[18,40]});
+let home=LS.get('sm-home',null)||{lat:48.84295,lng:2.41585,src:'approx'};
+const homeM=L.marker([home.lat,home.lng],{icon:homeIcon,zIndexOffset:900,draggable:false}).addTo(map).bindTooltip('Domicile · 2 rue Paul Bert',{direction:'top',offset:[0,-36]});
+homeM.on('dragend',()=>{const p=homeM.getLatLng();home={lat:p.lat,lng:p.lng,src:'manuel'};LS.set('sm-home',home);homeM.dragging.disable();toast('Domicile mis à jour');afterHome()});
+async function geocodeHome(force){
+ if(!force&&home.src!=='approx')return;
+ try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=fr&q='+encodeURIComponent(ADDRESS));
+  const j=await r.json();if(j[0]){home={lat:+j[0].lat,lng:+j[0].lon,src:'osm'};LS.set('sm-home',home);homeM.setLatLng([home.lat,home.lng]);afterHome();if(force)toast('Adresse re-géocodée')}}
+ catch(e){if(force)toast('Géocodage impossible (hors ligne ?)')}
+}
+
+/* ---------- rues ---------- */
+let streets=[],mode='zone',selected=null;
+const layer=L.layerGroup().addTo(map);
+function styleFor(e){
+ const Z=ZONES[e.zone];
+ if(!Z.ok)return e.zone==='red'?{color:Z.c,weight:4,opacity:.5,dashArray:'7 7',lineCap:'butt'}:{color:Z.c,weight:6,opacity:.85,dashArray:'2 8'};
+ const col=mode==='avail'?e.a.c:Z.c;
+ return{color:col,weight:e===selected?10:6,opacity:e===selected?1:.88,dashArray:null,lineCap:'round'};
+}
+function draw(){
+ layer.clearLayers();
+ const order=[...streets].sort((a,b)=>ZONES[a.zone].ok-ZONES[b.zone].ok);
+ for(const e of order){
+  e.vis=L.polyline(e.lines,styleFor(e)).addTo(layer);
+  const hit=L.polyline(e.lines,{color:'#000',opacity:0,weight:22}).addTo(layer);
+  hit.on('click',ev=>{L.DomEvent.stop(ev);select(e,ev.latlng)});
+ }
+}
+function restyle(){streets.forEach(e=>e.vis&&e.vis.setStyle(styleFor(e)));if(selected&&selected.vis)selected.vis.bringToFront()}
+function afterHome(){
+ const hp=[home.lat,home.lng];
+ for(const e of streets){const n=nearest(hp,e.lines);e.dHome=n.d;e.near=n.pt}
+ refresh();
+}
+function compute(){
+ const reds=streets.filter(e=>!ZONES[e.zone].ok).flatMap(e=>e.lines.flat());
+ for(const e of streets){
+  e.len=e.lines.reduce((s,l)=>s+lineLen(l),0);
+  e.bois=e.zone==='green'||BOIS.test(norm(e.name));
+  const samp=e.lines.flat().filter((p,i)=>i%2===0);
+  e.nearRed=ZONES[e.zone].ok&&samp.some(p=>reds.some(q=>dist(p,q)<110));
+ }
+}
+
+/* ---------- recommandations ---------- */
+function refresh(){
+ const now=new Date();
+ const d=now.toLocaleDateString('fr-FR',{weekday:'short'}),hm=now.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+ $('#clock').textContent=`${d} ${hm} · ${moment(now)}`;
+ streets.forEach(e=>e.a=avail(e,now));
+ const ok=streets.filter(e=>ZONES[e.zone].ok&&e.dHome!=null);
+ // une entrée par nom de rue
+ const by=new Map();ok.forEach(e=>{const k=norm(e.name);const sc=e.a.s-walkMin(e.dHome)*2.5;if(!by.has(k)||by.get(k).sc<sc)by.set(k,{e,sc})});
+ const top=[...by.values()].sort((a,b)=>b.sc-a.sc).slice(0,3);
+ $('#reco').innerHTML=top.map((t,i)=>`<button class="rc panel" data-i="${streets.indexOf(t.e)}"><span class="rk" style="background:${ZONES[t.e.zone].c}">${i+1}</span><b>${esc(t.e.name)}</b><small><span class="pill ${t.e.a.l}">${t.e.a.t}</span> · ${walkMin(t.e.dHome)} min à pied</small></button>`).join('')||'';
+ document.querySelectorAll('.rc').forEach(b=>b.onclick=()=>{const e=streets[+b.dataset.i];map.fitBounds(L.latLngBounds(e.lines.flat()),{padding:[40,40],maxZoom:18});select(e,L.latLng(e.near))});
+ restyle();
+ if(!selected)renderPark();else renderStreet(selected,lastClick);
+}
+setInterval(()=>streets.length&&refresh(),60000);
+$('#mZone').onclick=()=>{mode='zone';$('#mZone').setAttribute('aria-pressed','true');$('#mAvail').setAttribute('aria-pressed','false');restyle()};
+$('#mAvail').onclick=()=>{mode='avail';$('#mAvail').setAttribute('aria-pressed','true');$('#mZone').setAttribute('aria-pressed','false');restyle();toast('Vert = forte chance · Orange = moyen · Rouge = tendu')};
+
+/* ---------- tiroir ---------- */
+const nav={
+ apple:(p,m)=>`https://maps.apple.com/?daddr=${p[0]},${p[1]}&dirflg=${m==='walk'?'w':'d'}`,
+ google:(p,m)=>`https://www.google.com/maps/dir/?api=1&destination=${p[0]},${p[1]}&travelmode=${m==='walk'?'walking':'driving'}`,
+ waze:p=>`https://waze.com/ul?ll=${p[0]},${p[1]}&navigate=yes`};
+function setSheet(html){$('#sheetBody').innerHTML=html;requestAnimationFrame(()=>root.style.setProperty('--sheetH',Math.min($('#sheet').offsetHeight,innerHeight*.62)+'px'))}
+let lastClick=null;
+function select(e,ll){
+ selected=e;lastClick=ll?[ll.lat,ll.lng]:e.near;restyle();renderStreet(e,lastClick);
+}
+function renderStreet(e,pt){
+ const Z=ZONES[e.zone],p=pt||e.near,dh=dist(p,[home.lat,home.lng])*1.0,a=e.a;
+ setSheet(`<div class="sh"><div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap">
+  <div><h2>${esc(e.name)}</h2><div class="sub"><span class="zb"><i style="background:${Z.c}"></i>${Z.t}</span></div></div>
+  <button class="ib" id="cls" aria-label="Fermer">✕</button></div>
+  ${Z.ok?'':`<div class="alert bad">Ton abonnement résidentiel ne couvre pas ce tronçon : ne te gare pas ici.</div>`}
+  <div class="stats"><div class="stat"><small>À pied</small><b>${walkMin(dh)} min</b></div><div class="stat"><small>Distance</small><b>${fmtD(dh)}</b></div>
+  <div class="stat"><small>Places</small><b style="color:${Z.ok?a.c:'inherit'}">${Z.ok?a.t:'—'}</b></div></div>
+  <div class="row">${Z.ok?`<a class="btn pri" href="${nav.apple(p,'d')}">Y aller · Plans</a><a class="btn" href="${nav.google(p,'d')}">Google Maps</a><a class="btn" href="${nav.waze(p)}">Waze</a><button class="btn" id="parkHere">Je me gare ici</button>`:''}</div></div>`);
+ $('#cls').onclick=()=>{selected=null;restyle();renderPark()};
+ const ph=$('#parkHere');if(ph)ph.onclick=()=>savePark(p,'rue');
+}
+
+/* ---------- ma place ---------- */
+let park=LS.get('sm-park',null),parkM=null;
+const carIcon=L.divIcon({className:'car-ic',html:'<div>P</div>',iconSize:[34,34],iconAnchor:[17,17]});
+function showParkMarker(){if(parkM){map.removeLayer(parkM);parkM=null}
+ if(park){parkM=L.marker([park.lat,park.lng],{icon:carIcon,draggable:true,zIndexOffset:800}).addTo(map).bindTooltip('Ma voiture',{direction:'top',offset:[0,-16]});
+  parkM.on('dragend',()=>{const q=parkM.getLatLng();savePark([q.lat,q.lng],'ajust',true)})}}
+function streetAt(p){let best=null,bd=40;for(const e of streets){const n=nearest(p,e.lines);if(n.d<bd){bd=n.d;best=e}}return best}
+function savePark(p,src,keepTs){
+ const s=streetAt(p);
+ park={lat:p[0],lng:p[1],ts:keepTs&&park?park.ts:Date.now(),street:s?s.name:'Rue non identifiée',zone:s?s.zone:null};
+ LS.set('sm-park',park);showParkMarker();selected=null;restyle();renderPark();
+ if(src!=='ajust')toast(s&&!ZONES[s.zone].ok?'Attention : cette place est en zone non couverte !':'Place enregistrée · compteur 7 jours lancé');
+}
+function icsHref(){
+ const f=d=>d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')+'T'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0')+'00';
+ const st=new Date(park.ts+6*864e5);st.setHours(18,0,0,0);const en=new Date(st.getTime()+30*6e4);
+ const txt=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//ParkSM//FR','BEGIN:VEVENT','UID:park-'+park.ts+'@sm','DTSTAMP:'+f(new Date()),'DTSTART:'+f(st),'DTEND:'+f(en),
+  'SUMMARY:Déplacer la voiture (limite 7 jours)','LOCATION:'+park.street.replace(/[,;]/g,' ')+' Saint-Mandé','DESCRIPTION:Garée le '+new Date(park.ts).toLocaleDateString('fr-FR'),
+  'BEGIN:VALARM','TRIGGER:-PT0M','ACTION:DISPLAY','DESCRIPTION:Déplacer la voiture','END:VALARM','BEGIN:VALARM','TRIGGER:P1D','ACTION:DISPLAY','DESCRIPTION:Dernier jour !','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+ return 'data:text/calendar;charset=utf-8,'+encodeURIComponent(txt);
+}
+function renderPark(){
+ if(!park){setSheet(`<div class="sh"><h2>Aucune place enregistrée</h2><div class="sub">Gare-toi dans une rue bleue ou verte puis enregistre la position : compteur 7 jours et retour GPS inclus.</div>
+  <div class="row"><button class="btn pri" id="saveP">Enregistrer ma place</button></div></div>`);$('#saveP').onclick=saveFromGPS;return}
+ const el=(Date.now()-park.ts)/864e5,left=7-el,dl=Math.max(0,Math.ceil(left)),pct=Math.min(100,el/7*100);
+ const col=left<=1?'var(--bad)':left<=2?'var(--mid)':'var(--ok)',p=[park.lat,park.lng],dh=dist(p,[home.lat,home.lng]);
+ const Z=park.zone&&ZONES[park.zone];
+ setSheet(`<div class="sh"><h2>Ma voiture · ${esc(park.street)}</h2>
+  <div class="sub">Garée le ${new Date(park.ts).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})} à ${new Date(park.ts).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}${Z?` · <span class="zb"><i style="background:${Z.c}"></i>${Z.t}</span>`:''}</div>
+  ${left<=0?`<div class="alert bad">Délai de 7 jours dépassé : déplace la voiture maintenant.</div>`:left<=1?`<div class="alert bad">Moins de 24 h : pense à déplacer la voiture.</div>`:''}
+  ${Z&&!Z.ok?`<div class="alert bad">Cette place n’est pas couverte par ton abonnement.</div>`:''}
+  <div class="stats"><div class="stat"><small>Jours restants</small><b style="color:${col}">${left<=0?'0':dl+' j'}</b></div><div class="stat"><small>Vers domicile</small><b>${walkMin(dh)} min</b></div><div class="stat"><small>Distance</small><b>${fmtD(dh)}</b></div></div>
+  <div class="bar7"><i style="width:${pct}%;background:${col}"></i></div>
+  <div class="row"><a class="btn pri" href="${nav.apple(p,'walk')}">Retour à pied · Plans</a><a class="btn" href="${nav.google(p,'walk')}">Google Maps</a></div>
+  <div class="row" style="margin-top:8px"><a class="btn" href="${icsHref()}" download="rappel-voiture.ics">Rappel calendrier</a><button class="btn" id="saveP">Nouvelle place</button><button class="btn" id="voir">Voir</button><button class="btn warn" id="freeP">Libérer</button></div></div>`);
+ $('#saveP').onclick=saveFromGPS;$('#freeP').onclick=()=>{park=null;LS.del('sm-park');showParkMarker();renderPark()};
+ $('#voir').onclick=()=>map.setView(p,18);
+}
+function saveFromGPS(){
+ if(me&&me.acc<80){savePark([me.lat,me.lng],'gps');return}
+ if(!navigator.geolocation){const c=map.getCenter();savePark([c.lat,c.lng],'centre');toast('Position = centre de la carte. Glisse le P pour ajuster.');return}
+ toast('Localisation…');
+ navigator.geolocation.getCurrentPosition(pos=>{savePark([pos.coords.latitude,pos.coords.longitude],'gps');map.setView([pos.coords.latitude,pos.coords.longitude],18)},
+  ()=>{const c=map.getCenter();savePark([c.lat,c.lng],'centre');toast('GPS indisponible : place mise au centre de la carte, glisse le P pour ajuster.',5000)},
+  {enableHighAccuracy:true,timeout:10000,maximumAge:15000});
+}
+
+/* ---------- GPS temps réel ---------- */
+let me=null,meM=null,meC=null,watchId=null,follow=false;
+const meIcon=L.divIcon({className:'me-ic',html:'<div></div>',iconSize:[18,18],iconAnchor:[9,9]});
+function startWatch(){
+ if(!navigator.geolocation){toast('Géolocalisation non disponible');return}
+ watchId=navigator.geolocation.watchPosition(pos=>{
+  me={lat:pos.coords.latitude,lng:pos.coords.longitude,acc:pos.coords.accuracy};const ll=[me.lat,me.lng];
+  if(!meM){meM=L.marker(ll,{icon:meIcon,zIndexOffset:1000}).addTo(map);meC=L.circle(ll,{radius:me.acc,color:'#2f80ff',weight:1,fillOpacity:.1}).addTo(map);map.setView(ll,17)}
+  else{meM.setLatLng(ll);meC.setLatLng(ll).setRadius(me.acc)}
+  if(follow)map.panTo(ll,{animate:true});
+ },err=>{toast(err.code===1?'Autorise la localisation (et ouvre la page en https)':'Position introuvable',5000);stopWatch()},{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+}
+function stopWatch(){if(watchId!=null)navigator.geolocation.clearWatch(watchId);watchId=null;follow=false;$('#locBtn').setAttribute('aria-pressed','false')}
+$('#locBtn').onclick=()=>{
+ if(watchId==null){follow=true;startWatch();$('#locBtn').setAttribute('aria-pressed','true');toast('Suivi GPS activé');return}
+ if(!follow){follow=true;$('#locBtn').setAttribute('aria-pressed','true');if(me)map.setView([me.lat,me.lng],Math.max(map.getZoom(),17));return}
+ stopWatch();if(meM){map.removeLayer(meM);map.removeLayer(meC);meM=meC=null}toast('Suivi GPS arrêté');
+};
+map.on('dragstart',()=>{if(follow){follow=false;$('#locBtn').setAttribute('aria-pressed','false')}});
+$('#homeBtn').onclick=()=>map.setView([home.lat,home.lng],17);
+
+/* ---------- trafic ---------- */
+let ttKey=LS.get('sm-tt',''),traffic=null;
+function trafficFallback(){
+ const c=map.getCenter(),z=map.getZoom();
+ selected=null;restyle();
+ setSheet(`<div class="sh"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2>Trafic en direct</h2><button class="ib" id="cls" aria-label="Fermer">✕</button></div>
+  <div class="sub">Aucune clé TomTom enregistrée. Ouvre le trafic centré sur Saint-Mandé :</div>
+  <div class="row"><a class="btn pri" href="https://www.google.com/maps/@${c.lat.toFixed(5)},${c.lng.toFixed(5)},${z}z/data=!5m1!1e1">Google Maps (trafic)</a><a class="btn" href="https://waze.com/ul?ll=${c.lat.toFixed(5)},${c.lng.toFixed(5)}&z=${z}">Waze</a></div>
+  <div class="row" style="margin-top:8px"><button class="btn" id="addKey">Ajouter ma clé TomTom</button></div></div>`);
+ $('#cls').onclick=renderPark;$('#addKey').onclick=openSet;
+}
+$('#trafBtn').onclick=()=>{
+ if(traffic){map.removeLayer(traffic);traffic=null;$('#trafBtn').setAttribute('aria-pressed','false');return}
+ if(!ttKey){trafficFallback();return}
+ traffic=L.tileLayer(`https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${encodeURIComponent(ttKey)}&tileSize=256`,{maxZoom:22,opacity:.9,zIndex:5,attribution:'Trafic © TomTom'});
+ traffic.on('tileerror',()=>{toast('Tuiles TomTom refusées : vérifie la clé',4000)});
+ traffic.addTo(map);$('#trafBtn').setAttribute('aria-pressed','true');toast('Trafic en direct activé');
+};
+
+/* ---------- paramètres ---------- */
+function openSet(){$('#ttKey').value=ttKey;$('#homeInfo').textContent=`${ADDRESS} — position ${home.src==='osm'?'géocodée (OSM)':home.src==='manuel'?'ajustée à la main':'approximative'} : ${home.lat.toFixed(5)}, ${home.lng.toFixed(5)}`;$('#modal').classList.add('on')}
+const closeSet=()=>$('#modal').classList.remove('on');
+$('#setBtn').onclick=openSet;$('#mClose').onclick=closeSet;$('#modal').onclick=e=>{if(e.target.id==='modal')closeSet()};
+$('#ttSave').onclick=()=>{ttKey=$('#ttKey').value.trim();LS.set('sm-tt',ttKey);toast(ttKey?'Clé enregistrée':'Clé vide');closeSet();if(traffic){map.removeLayer(traffic);traffic=null;$('#trafBtn').click()}};
+$('#ttClear').onclick=()=>{ttKey='';LS.del('sm-tt');$('#ttKey').value='';if(traffic){map.removeLayer(traffic);traffic=null;$('#trafBtn').setAttribute('aria-pressed','false')}toast('Clé effacée')};
+$('#homeMove').onclick=()=>{closeSet();homeM.dragging.enable();map.setView([home.lat,home.lng],18);toast('Glisse la maison sur le 2 rue Paul Bert',5000)};
+$('#homeGeo').onclick=()=>{closeSet();geocodeHome(true)};
+$('#reload').onclick=()=>{closeSet();init(true)};
+
+/* ---------- démarrage ---------- */
+async function init(force){
+ $('#loader').style.display='block';
+ try{
+  const ways=await loadOSM(force);
+  streets=classify(ways);compute();draw();showParkMarker();afterHome();
+  $('#loader').style.display='none';
+  if(!streets.length)throw new Error('aucune rue reconnue');
+ }catch(e){
+  $('#loader').innerHTML='<b>Pas d’accès Internet dans cette fenêtre.</b><br>L’aperçu de fichiers (app Claude, Fichiers, Quick Look) bloque la carte et le GPS. Ouvre la page dans <b>Safari</b> via son lien https.<br><button class="btn pri" id="retry" style="margin-top:10px">Réessayer</button>';
+  $('#retry').onclick=()=>init(true);
+ }
+}
+const tick=()=>{const n=new Date();$('#clock').textContent=n.toLocaleDateString('fr-FR',{weekday:'short'})+' '+n.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})+' · '+moment(n)};
+tick();setInterval(()=>{if(!streets.length)tick()},30000);
+renderPark();init(false);geocodeHome(false);
+}
+</script>
+</body>
+</html>
